@@ -1,0 +1,162 @@
+# ===== Streamlit App: Heart Disease Risk Prediction =====
+import streamlit as st
+import pandas as pd
+from snowflake.snowpark.context import get_active_session
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, classification_report
+
+st.set_page_config(page_title="Heart Disease Risk Prediction", layout="wide")
+
+# -------------------------
+# 1️⃣ Get Active Snowflake Session
+# -------------------------
+session = get_active_session()
+with st.sidebar:
+    # Logo
+    st.image(
+        "https://booleandata.ai/wp-content/uploads/2022/09/Boolean-logo_Boolean-logo-USA-1.png",
+        use_container_width=True
+    )
+
+    st.markdown("<br>", unsafe_allow_html=True)
+
+    # # Model accuracy
+    # st.subheader("📊 Model Accuracy")
+    # st.metric("Hold-out Accuracy", f"{holdout_acc:.2%}")
+
+    # Spacer
+    st.markdown("<br><br>", unsafe_allow_html=True)
+
+    # About Us
+    st.markdown("""
+<div style="font-size:15px; line-height:1.4; color:#333;text-align: center;">
+<h5 style="font-size:18px;">🚀 About Us</h5>
+We leverage Snowflake to plan and design emerging data architectures that facilitate incorporation of high-quality and flexible data. 
+<br><br>
+Enabling hospitals and researchers to uncover patterns, predict risks, and make evidence-based decisions with confidence.
+</div>
+    """, unsafe_allow_html=True)
+
+    # Social media links
+    st.markdown("""
+<div style="text-align:center; display:flex; justify-content:center; gap:15px; margin-top:10px;">
+<a href="https://booleandata.ai/" target="_blank">🌐</a>
+<a href="https://www.facebook.com/Booleandata" target="_blank">
+<img src="https://cdn-icons-png.flaticon.com/24/1384/1384005.png" width="24">
+</a>
+<a href="https://www.youtube.com/channel/UCd4PC27NqQL5v9-1jvwKE2w" target="_blank">
+<img src="https://cdn-icons-png.flaticon.com/24/1384/1384060.png" width="24">
+</a>
+<a href="https://www.linkedin.com/company/boolean-data-systems" target="_blank">
+<img src="https://cdn-icons-png.flaticon.com/24/145/145807.png" width="24">
+</a>
+</div>
+    """, unsafe_allow_html=True)
+    
+
+
+# -------------------------
+# 2️⃣ Load Data from Snowflake
+# -------------------------
+@st.cache_data
+def load_data():
+    df = session.table("CLINICAL_TRIAL_DB.CLINICAL_SCHEMA.CLINICAL_TABLE").to_pandas()
+    return df
+
+df = load_data()
+st.title("Heart Disease Risk Prediction")
+
+# -------------------------
+# 3️⃣ Feature Preparation
+# -------------------------
+df["GENDER"] = df["GENDER"].map({"M": 1, "F": 0})
+X = df.drop(columns=["OUTCOME_RISK", "PATIENT_ID"])
+y = df["OUTCOME_RISK"]
+
+# -------------------------
+# 4️⃣ Train Model
+# -------------------------
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+model = RandomForestClassifier(n_estimators=100, random_state=42)
+model.fit(X_train, y_train)
+y_pred = model.predict(X_test)
+acc = accuracy_score(y_test, y_pred)
+
+
+# -------------------------
+# 5️⃣ Prediction Interface
+# -------------------------
+st.subheader("Enter the Details")
+
+col1, col2, col3 = st.columns(3)
+age = col1.number_input("Age", 20, 90, 45)
+gender = col2.selectbox("Gender", ["M", "F"])
+bmi = col3.number_input("BMI", 15.0, 45.0, 25.0)
+
+col4, col5, col6 = st.columns(3)
+bp = col4.number_input("Blood Pressure", 80, 200, 120)
+glucose = col5.number_input("Glucose Level", 70, 250, 100)
+chol = col6.number_input("Cholesterol", 100, 300, 180)
+
+col7, col8, col9 = st.columns(3)
+smoking = col7.selectbox("Smoking", [0, 1])
+physical = col8.selectbox("Physical Activity", [0, 1])
+family = col9.selectbox("Family History", [0, 1])
+
+col10, col11, col12 = st.columns(3)
+diet = col10.number_input("Diet Score (2-10)", 2.0, 10.0, 6.0)
+stress = col11.number_input("Stress Level (2-10)", 2.0, 10.0, 5.0)
+heart_rate = col12.number_input("Heart Rate", 50, 120, 80)
+
+# Prepare input data
+input_df = pd.DataFrame([{
+    "AGE": age,
+    "GENDER": 1 if gender == "M" else 0,
+    "BMI": bmi,
+    "BLOOD_PRESSURE": bp,
+    "GLUCOSE_LEVEL": glucose,
+    "CHOLESTEROL": chol,
+    "SMOKING": smoking,
+    "PHYSICAL_ACTIVITY": physical,
+    "FAMILY_HISTORY": family,
+    "DIET_SCORE": diet,
+    "STRESS_LEVEL": stress,
+    "HEART_RATE": heart_rate
+}])
+
+# Initialize session state variables
+if "pred" not in st.session_state:
+    st.session_state.pred = None
+if "probability" not in st.session_state:
+    st.session_state.probability = None
+if "input_df" not in st.session_state:
+    st.session_state.input_df = None
+
+# -------------------------
+# 6️⃣ Predict Button
+# -------------------------
+if st.button("🩺 Predict Risk"):
+    pred = model.predict(input_df)[0]
+    probability = model.predict_proba(input_df)[0][1]
+    risk_label = "🔴 High Risk" if pred == 1 else "🟢 Low Risk"
+    
+    st.session_state.pred = pred
+    st.session_state.probability = probability
+    st.session_state.input_df = input_df
+    
+    st.markdown(f"### Prediction: {risk_label}")
+    st.write(f"**Probability of Heart Disease Risk:** {probability:.2f}")
+
+# -------------------------
+# 7️⃣ Save Results (Now Works ✅)
+# -------------------------
+if st.button("💾 Save Prediction to Snowflake"):
+    if st.session_state.pred is not None and st.session_state.probability is not None:
+        result_df = st.session_state.input_df.copy()
+        result_df["PREDICTED_RISK"] = int(st.session_state.pred)
+        result_df["PROBABILITY"] = float(st.session_state.probability)
+        session.write_pandas(result_df, "CLINICAL_PREDICTION_RESULTS", auto_create_table=True)
+        st.success("✅ Prediction result saved to table: CLINICAL_PREDICTION_RESULTS")
+    else:
+        st.warning("⚠️ Please run a prediction first before saving.")
